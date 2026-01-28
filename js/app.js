@@ -1,6 +1,6 @@
 import { formatearSentenciaSQL } from './sql-formatter.js';
 
-// Cacheamos los elementos del DOM para no buscarlos a cada rato
+// Cacheamos elementos del DOM
 const ui = {
     modal: document.getElementById('modalResultados'),
     titulo: document.getElementById('modalTitulo'),
@@ -9,38 +9,30 @@ const ui = {
     btnCopiar: document.getElementById('btnCopiar')
 };
 
-/**
- * Función principal para pedir los reportes al backend
- * @param {number} idReq - El número del requerimiento (1, 2, 3...)
- * @param {string} titulo - El título para mostrar en el modal
- */
+// Función principal de consulta
 const consultarRequerimiento = async (idReq, titulo) => {
-    // Preparar la UI
     ui.titulo.innerText = titulo;
     ui.modal.classList.remove('hidden');
-
-    // Loader
+    
+    // Loader visual
     ui.codigoSql.innerHTML = '<span class="text-slate-500">Conectando...</span>';
     ui.tablaContenedor.innerHTML = `
         <div class="p-10 flex flex-col justify-center items-center space-y-4">
             <div class="loader"></div>
-            <span class="text-slate-400 text-sm animate-pulse">Procesando consulta...</span>
+            <span class="text-slate-400 text-sm animate-pulse">Obteniendo datos...</span>
         </div>`;
 
     try {
-        // Llamada al backend
         const response = await fetch(`requerimientos.php?req=${idReq}`);
-
+        
         if (!response.ok) throw new Error(`Error HTTP: ${response.status}`);
-
+        
         const payload = await response.json();
 
         if (payload.status === 'error') throw new Error(payload.msg);
 
-        // Usamos la función importada para formatear el SQL
+        // Formatear SQL y Tabla
         ui.codigoSql.innerHTML = formatearSentenciaSQL(payload.sql);
-
-        // Renderizamos la tabla
         renderizarTablaDatos(payload.data);
 
     } catch (err) {
@@ -50,7 +42,7 @@ const consultarRequerimiento = async (idReq, titulo) => {
     }
 };
 
-// Función para pintar la tabla
+// Función de Tabla con LÓGICA DE MONEDA CORREGIDA
 const renderizarTablaDatos = (dataset) => {
     if (!dataset || dataset.length === 0) {
         ui.tablaContenedor.innerHTML = `
@@ -61,7 +53,7 @@ const renderizarTablaDatos = (dataset) => {
     }
 
     const headers = Object.keys(dataset[0]);
-
+    
     let html = `
     <div class="overflow-x-auto custom-scrollbar">
         <table class="w-full text-left text-sm text-slate-300">
@@ -75,20 +67,28 @@ const renderizarTablaDatos = (dataset) => {
 
     html += dataset.map((fila, idx) => {
         const bgRow = idx % 2 === 0 ? 'bg-transparent' : 'bg-slate-800/30';
-
+        
         const celdas = headers.map(col => {
             let valor = fila[col];
-            // Detectar moneda automáticamente
-            const esMoneda = !isNaN(valor) && parseFloat(valor) > 0 &&
-                /venta|total|precio|ingreso/i.test(col);
+            const columnasDeDinero = [
+                'VentasTotales', 
+                'PrecioUnitario', 
+                'IngresosTotales', 
+                'Comision', 
+                'ComisionGanada',
+                'PrecioVenta'
+            ];
 
-            if (esMoneda) {
+            // Verificamos si la columna actual está en la lista blanca
+            if (columnasDeDinero.includes(col)) {
+                // Formato Moneda (Verde)
                 valor = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(valor);
                 return `<td class="px-6 py-4 whitespace-nowrap font-mono text-green-400 text-left">${valor}</td>`;
+            } else {
+                // Formato Normal (Azul si es número, Gris si es texto)
+                const estilo = !isNaN(valor) ? 'font-mono text-blue-300' : 'text-slate-300';
+                return `<td class="px-6 py-4 whitespace-nowrap text-left ${estilo}">${valor}</td>`;
             }
-
-            const estilo = !isNaN(valor) ? 'font-mono text-blue-300' : 'text-slate-300';
-            return `<td class="px-6 py-4 whitespace-nowrap text-left ${estilo}">${valor}</td>`;
         }).join('');
 
         return `<tr class="${bgRow} hover:bg-slate-700/50 transition duration-150">${celdas}</tr>`;
@@ -98,35 +98,25 @@ const renderizarTablaDatos = (dataset) => {
     ui.tablaContenedor.innerHTML = html;
 };
 
-// Utilidades del Modal
+// Utilidades
 const copiarAlPortapapeles = () => {
     const codigo = ui.codigoSql.innerText;
-
-    // Usamos la API del portapapeles
     navigator.clipboard.writeText(codigo).then(() => {
-        // Guardamos el HTML original del botón para restaurarlo luego
         const htmlOriginal = ui.btnCopiar.innerHTML;
-
-        // Feedback visual (Check verde)
         ui.btnCopiar.innerHTML = '<i class="fas fa-check text-green-400"></i> <span class="text-green-400">¡Copiado!</span>';
         ui.btnCopiar.classList.add('border-green-500/50');
-
-        // Restaurar botón después de 2 segundos
-        setTimeout(() => {
-            ui.btnCopiar.innerHTML = htmlOriginal;
+        setTimeout(() => { 
+            ui.btnCopiar.innerHTML = htmlOriginal; 
             ui.btnCopiar.classList.remove('border-green-500/50');
         }, 2000);
-    }).catch(err => {
-        console.error('Error al copiar:', err);
     });
 };
 
 const cerrarModal = () => ui.modal.classList.add('hidden');
 
-
+// Exponer funciones al HTML
 window.consultarRequerimiento = consultarRequerimiento;
 window.copiarAlPortapapeles = copiarAlPortapapeles;
 window.cerrarModal = cerrarModal;
 
-// Escuchar tecla Escape
 document.addEventListener('keydown', (e) => { if (e.key === "Escape") cerrarModal(); });
